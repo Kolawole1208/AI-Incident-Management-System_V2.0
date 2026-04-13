@@ -1,16 +1,38 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
+import asyncio
 import logging
+import os
 from datetime import datetime
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 from app.api import incidents, ai_processor
 from app.models.database import engine, Base
 from app.services.ai_service import AIService
+from app.services.agent_service import IncidentAgentService
 
 # Logging setup
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+async def agent_workflow_scheduler() -> None:
+    interval = int(os.getenv("AGENT_WORKFLOW_INTERVAL_SECONDS", "900"))
+    agent_service = IncidentAgentService()
+
+    while True:
+        logger.info("Starting scheduled agent workflow run...")
+        try:
+            result = await agent_service.run_agent_workflow()
+            logger.info(f"Scheduled agent workflow completed: {result}")
+        except Exception as exc:
+            logger.error(f"Scheduled agent workflow failure: {exc}", exc_info=True)
+
+        await asyncio.sleep(interval)
+
 
 # Lifespan manager for startup/shutdown
 @asynccontextmanager
@@ -27,9 +49,17 @@ async def lifespan(app: FastAPI):
     ai_service_instance = AIService.initialize()
     logger.info(f"AIService instance created: {ai_service_instance}")
 
+    # Start periodic agent workflow task
+    app.state.agent_workflow_task = asyncio.create_task(agent_workflow_scheduler())
+
     yield
 
     logger.info("Shutting down Incident AI System...")
+    app.state.agent_workflow_task.cancel()
+    try:
+        await app.state.agent_workflow_task
+    except asyncio.CancelledError:
+        logger.info("Agent workflow scheduler task cancelled")
 
 # Create FastAPI app
 app = FastAPI(

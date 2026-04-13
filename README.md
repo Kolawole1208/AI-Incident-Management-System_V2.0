@@ -1,5 +1,12 @@
 # AI Incident Management System
 
+
+
+
+https://github.com/Kolawole1208/csp_renewal_agentV1.0.git
+
+
+
 ## Overview
 The AI Incident Management System is a modern web application designed to handle, classify, and prioritize incidents intelligently using Artificial Intelligence. With a robust backend built on FastAPI and a reactive frontend using React, this platform streamlines the incident resolution lifecycle by leveraging AI for automated analysis and recommendations.
 
@@ -40,7 +47,55 @@ cp .env.example .env
 ```
 Open the `.env` file and make sure to add your `OPENAI_API_KEY`.
 
+#### Azure Configuration for Agentic AI
+For the agentic AI features using Microsoft Foundry, Logic Apps, and Fabric, add these environment variables to your `.env` file:
+
+```bash
+# OpenAI for fallback or direct calls
+OPENAI_API_KEY=your-openai-api-key
+
+# Microsoft Foundry (Azure AI)
+FOUNDRY_PROJECT_ENDPOINT=https://your-project.services.ai.azure.com/api/projects/your-project
+FOUNDRY_MODEL_DEPLOYMENT_NAME=your-model-deployment
+
+# Azure Logic Apps (for alerts)
+LOGIC_APP_TRIGGER_URL=https://your-logic-app-url/triggers/manual/invoke
+
+# Azure Fabric (for automated fixes)
+FABRIC_PIPELINE_TRIGGER_URL=https://your-fabric-url/api/pipelines/your-pipeline/runs
+
+# Optional scheduling interval in seconds (default: 900 = 15 minutes)
+AGENT_WORKFLOW_INTERVAL_SECONDS=900
+```
+
+To set up:
+1. **Microsoft Foundry**: Create a Foundry project, deploy a model, and configure the project endpoint.
+2. **Logic Apps**: Create a Logic App with an HTTP trigger to receive alerts.
+3. **Fabric**: Create a Fabric pipeline or notebook to run automated incident fixes.
+
 ### 3. Running Locally (Without Docker)
+
+#### Test the agent workflow manually
+After starting the backend, invoke the workflow endpoint manually:
+
+```bash
+cd backend
+uvicorn app.main:app --reload --port 8000
+```
+
+Then call:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/ai/run-agent-workflow
+```
+
+If the workflow is configured correctly, you will get a JSON response with the agent result.
+
+#### Autonomous scheduling
+The backend will run the agent workflow periodically using the environment variable `AGENT_WORKFLOW_INTERVAL_SECONDS`.
+
+If you want to adjust the interval, update `.env` or `.env.example` and restart the backend.
+
 
 #### Backend
 Open a terminal and navigate to the `backend` folder:

@@ -312,3 +312,29 @@ async def chat_with_assistant(request: ChatRequest):
             status_code=500,
             detail=f"Chat assistant error: {str(e)}"
         )
+
+
+# =====================
+# Agent Workflow
+# =====================
+
+@router.post("/run-agent-workflow")
+async def run_agent_workflow():
+    """
+    Run the agentic AI workflow for incident management automation
+    """
+    try:
+        from app.services.agent_service import IncidentAgentService
+
+        agent_service = IncidentAgentService()
+        result = await agent_service.run_agent_workflow()
+
+        return {"result": result}
+
+    except Exception as e:
+        logger.error(f"Agent workflow error: {str(e)}")
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Agent workflow error: {str(e)}"
+        )
