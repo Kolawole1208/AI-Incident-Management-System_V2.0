@@ -4,16 +4,19 @@ from contextlib import asynccontextmanager
 import asyncio
 import logging
 import os
+import time
 from datetime import datetime
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
 load_dotenv()
 
-from app.api import incidents, ai_processor
-from app.models.database import engine, Base
-from app.services.ai_service import AIService
-from app.services.agent_service import IncidentAgentService
+# Use relative imports for proper module resolution
+from .api import incidents, ai_processor
+from .models.database import engine, Base
+from .services.ai_service import AIService
+from .services.agent_service import IncidentAgentService
+from .monitoring import TelemetryService
 
 # Logging setup
 logging.basicConfig(level=logging.INFO)
@@ -25,11 +28,27 @@ async def agent_workflow_scheduler() -> None:
 
     while True:
         logger.info("Starting scheduled agent workflow run...")
+        start_time = time.time()
         try:
             result = await agent_service.run_agent_workflow()
+            duration_ms = (time.time() - start_time) * 1000
+            incident_count = result.get("incidents_processed", 0) if isinstance(result, dict) else 0
+            
             logger.info(f"Scheduled agent workflow completed: {result}")
+            
+            # Track the workflow execution
+            TelemetryService.track_ai_agent_execution(
+                incident_count=incident_count,
+                duration_ms=duration_ms
+            )
         except Exception as exc:
+            duration_ms = (time.time() - start_time) * 1000
             logger.error(f"Scheduled agent workflow failure: {exc}", exc_info=True)
+            TelemetryService.track_ai_agent_execution(
+                incident_count=0,
+                duration_ms=duration_ms,
+                error=str(exc)
+            )
 
         await asyncio.sleep(interval)
 
@@ -38,6 +57,10 @@ async def agent_workflow_scheduler() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting up Incident AI System...")
+
+    # Initialize telemetry (Application Insights)
+    logger.info("Initializing Application Insights telemetry...")
+    TelemetryService.initialize()
 
     # Create database tables
     Base.metadata.create_all(bind=engine)

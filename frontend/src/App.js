@@ -14,7 +14,7 @@ function App() {
   const [aiEndpointStatus, setAiEndpointStatus] = useState('Not tested');
 
   // Use environment variable with fallback
-  const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://127.0.0.1:8001';
+  const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
   const API_URL = `${API_BASE_URL}/api/v1`;
 
   // Helper function to transform API data to match frontend structure

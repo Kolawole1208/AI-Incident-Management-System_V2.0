@@ -1,6 +1,6 @@
 # app/models/incident.py
 from sqlalchemy import Column, Integer, String, DateTime, Text, Enum, Boolean, Float, JSON
-from app.models.database import Base
+from .database import Base
 from sqlalchemy.sql import func
 import enum
 import json

@@ -4,7 +4,7 @@ from typing import Optional, Dict, Any, List
 import logging
 import traceback
 
-from app.services.ai_service import AIService
+from ..services.ai_service import AIService
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

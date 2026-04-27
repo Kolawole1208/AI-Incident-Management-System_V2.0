@@ -4,7 +4,7 @@ from typing import Optional, Dict, Any
 import openai
 from dotenv import load_dotenv
 
-from app.services.mock_ai_service import MockAIService
+from .mock_ai_service import MockAIService
 
 load_dotenv()
 
@@ -79,8 +79,7 @@ class AIService:
                             "content": f"Title: {title}\nDescription: {description}"
                         }
                     ],
-                    temperature=0.3,
-                    request_timeout=30
+                    temperature=0.3
                 )
             else:
                 response = openai.ChatCompletion.create(

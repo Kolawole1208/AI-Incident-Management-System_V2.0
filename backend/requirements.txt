@@ -10,3 +10,11 @@ agent-framework-core==1.0.0rc3
 azure-ai-agentserver-agentframework==1.0.0b16
 azure-ai-agentserver-core==1.0.0b16
 azure-identity
+
+# Application Monitoring & Telemetry
+azure-monitor-opentelemetry==1.8.4
+
+# Versions compatible with azure-monitor-opentelemetry 1.8.4
+opentelemetry-instrumentation-fastapi==0.60b0
+opentelemetry-instrumentation-sqlalchemy==0.60b0
+opentelemetry-instrumentation-requests==0.60b0

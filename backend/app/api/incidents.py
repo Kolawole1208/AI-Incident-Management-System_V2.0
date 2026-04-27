@@ -1,24 +1,35 @@
 ﻿from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 import random
 import traceback
-from app.models.database import SessionLocal
-from app.models.incident import Incident, IncidentSeverity
-from app.services.ai_service import AIService
+import time
+from datetime import datetime
+from ..models.database import SessionLocal
+from ..models.incident import Incident, IncidentSeverity
+from ..services.ai_service import AIService
+from ..services.agent_service import IncidentAgentService
+from ..monitoring import TelemetryService
+import asyncio
 
 router = APIRouter()
 
-# Define the request model
+# Define the request models
 class IncidentRequest(BaseModel):
     title: str
     description: str
     service_impacted: Optional[str] = None
     affected_users: Optional[int] = None  # Use None as a neutral default
 
+class IncidentUpdateRequest(BaseModel):
+    status: Optional[str] = None
+    severity: Optional[str] = None
+    fix_result: Optional[Dict[str, Any]] = None
+
 @router.post("/")
 async def create_incident(incident: IncidentRequest):
     try:
+        start_time = time.time()
         # Use real AI service for analysis
         ai_service = AIService.initialize()
 
@@ -60,21 +71,38 @@ async def create_incident(incident: IncidentRequest):
             db.add(db_incident)
             db.commit()
             db.refresh(db_incident)
+            incident_id = db_incident.id
+            
+            # Track incident analysis in telemetry
+            duration_ms = (time.time() - start_time) * 1000
+            severity_str = db_incident.severity.value
+            TelemetryService.track_incident_analysis(
+                incident_id=str(incident_id),
+                severity=severity_str,
+                duration_ms=duration_ms
+            )
+            
+            incident_data = {
+                "id": db_incident.id,
+                "incident_id": db_incident.incident_id,
+                "title": db_incident.title,
+                "description": db_incident.description,
+                "service_impacted": db_incident.service_impacted,
+                "affected_users": db_incident.affected_users,
+                "status": db_incident.status.value,
+                "severity": db_incident.severity.value,
+                "created_at": db_incident.created_at.isoformat() if db_incident.created_at else None
+            }
+
+            # ✨ NEW: Immediately trigger agent workflow for this incident
+            agent_service = IncidentAgentService()
+            agent_actions = await agent_service.analyze_and_trigger_for_incident(incident_id)
 
             return {
-                "incident": {
-                    "id": db_incident.id,
-                    "incident_id": db_incident.incident_id,
-                    "title": db_incident.title,
-                    "description": db_incident.description,
-                    "service_impacted": db_incident.service_impacted,
-                    "affected_users": db_incident.affected_users,
-                    "status": db_incident.status.value,
-                    "severity": db_incident.severity.value,
-                    "created_at": db_incident.created_at.isoformat() if db_incident.created_at else None
-                },
+                "incident": incident_data,
                 "ai_analysis": ai_result,
-                "message": "Incident created successfully with AI analysis"
+                "agent_actions": agent_actions,
+                "message": "Incident created successfully with AI analysis and immediate agent processing"
             }
         finally:
             db.close()
@@ -82,6 +110,7 @@ async def create_incident(incident: IncidentRequest):
     except Exception as e:
         # Log the error in console
         traceback.print_exc()
+        TelemetryService.track_exception(e, {"endpoint": "create_incident"})
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/")
@@ -112,6 +141,99 @@ async def list_incidents():
             return {
                 "incidents": incident_list,
                 "count": len(incident_list)
+            }
+        finally:
+            db.close()
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/{incident_id}")
+async def get_incident(incident_id: int):
+    """Get a specific incident by ID"""
+    try:
+        db = SessionLocal()
+        try:
+            incident = db.query(Incident).filter(Incident.id == incident_id).first()
+            
+            if not incident:
+                raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
+            
+            return {
+                "incident": {
+                    "id": incident.id,
+                    "incident_id": incident.incident_id,
+                    "title": incident.title,
+                    "description": incident.description,
+                    "status": incident.status.value if incident.status else "unknown",
+                    "severity": incident.severity.value if incident.severity else "unknown",
+                    "service_impacted": incident.service_impacted,
+                    "affected_users": incident.affected_users,
+                    "ai_category": incident.ai_category,
+                    "ai_confidence": incident.ai_confidence,
+                    "ai_priority_score": incident.ai_priority_score,
+                    "created_at": incident.created_at.isoformat() if incident.created_at else None
+                }
+            }
+        finally:
+            db.close()
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.patch("/{incident_id}")
+async def update_incident(incident_id: int, update: IncidentUpdateRequest):
+    """Update an incident's status and other fields"""
+    try:
+        db = SessionLocal()
+        try:
+            incident = db.query(Incident).filter(Incident.id == incident_id).first()
+            
+            if not incident:
+                raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
+            
+            # Update status if provided
+            if update.status:
+                status_map = {
+                    'reported': 'reported',
+                    'acknowledged': 'acknowledged',
+                    'in_progress': 'in_progress',
+                    'resolved': 'resolved',
+                    'escalated': 'escalated'
+                }
+                if update.status.lower() in status_map:
+                    # Update status field (assuming it's a string or enum)
+                    incident.status = update.status.lower()
+            
+            # Update severity if provided
+            if update.severity:
+                severity_map = {
+                    'p1': IncidentSeverity.P1,
+                    'p2': IncidentSeverity.P2,
+                    'p3': IncidentSeverity.P3,
+                    'p4': IncidentSeverity.P4,
+                }
+                if update.severity.lower() in severity_map:
+                    incident.severity = severity_map[update.severity.lower()]
+            
+            # Store fix result if provided
+            if update.fix_result:
+                # Store as JSON string in a custom field (you might add this to the model)
+                incident.ai_analysis = str(update.fix_result)
+            
+            db.commit()
+            db.refresh(incident)
+            
+            return {
+                "incident": {
+                    "id": incident.id,
+                    "incident_id": incident.incident_id,
+                    "title": incident.title,
+                    "status": incident.status,
+                    "severity": incident.severity.value if incident.severity else "unknown",
+                    "updated_at": datetime.now().isoformat()
+                },
+                "message": "Incident updated successfully"
             }
         finally:
             db.close()
